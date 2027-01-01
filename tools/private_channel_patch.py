@@ -52,13 +52,15 @@ def read_upstream_version(gradle: Path) -> tuple[int, str]:
     return int(code.group(1)), name.group(1)
 
 
-def next_version(upstream_code: int, upstream_name: str, state: dict) -> tuple[int, str]:
+def next_version(upstream_code: int, upstream_name: str, state: dict) -> tuple[int, str, int]:
+    """保持上游版本号，尾部直接拼两位递增序号（0.10.2 → 0.10.201、0.10.202）。"""
     last_code = int(state.get("lastVersionCode", 0))
     last_name = state.get("lastVersionName", "")
     seq = int(state.get("buildSeq", 0)) + 1
     while True:
         code = max(upstream_code, last_code) + 1
-        name = f"{upstream_name}.{seq}"
+        suffix = f"{seq:02d}" if seq < 100 else str(seq)
+        name = f"{upstream_name}{suffix}"
         if not last_name or version_key(name) > version_key(last_name):
             return code, name, seq
         seq += 1
