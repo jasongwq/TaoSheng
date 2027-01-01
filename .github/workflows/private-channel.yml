@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 1
+          # 不把 fork 的写 token 留在 .git/config，避免 fetch 上游时带出去。
+          persist-credentials: false
 
       - name: 检查上游是否发布新 release
         id: upstream
@@ -79,6 +81,14 @@ jobs:
           mkdir -p ~/.android
           printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
           chmod 600 ~/.android/debug.keystore
+          # 只核对指纹，不打印密钥内容；指纹不符说明 Secret 配错，直接停止发布。
+          ACTUAL=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android \
+            | grep -m1 'SHA256:' | awk '{print $2}')
+          EXPECTED='88:3D:DE:4B:32:5D:1F:81:CF:9F:9F:D6:DD:89:E9:C6:F3:EA:19:86:51:3D:CB:92:11:AB:9D:BB:12:4A:39:B6'
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "debug keystore 指纹不符，停止构建" >&2
+            exit 1
+          fi
 
       - name: 配置 Android SDK
         if: steps.upstream.outputs.skip != 'true'
