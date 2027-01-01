@@ -1,0 +1,18 @@
+// CI: force restored debug.keystore for signing.
+gradle.beforeProject { project ->
+    if (project.path != ':app') return
+    project.plugins.withId('com.android.application') {
+        def android = project.extensions.getByName('android')
+        def keystore = new File(System.getProperty('user.home'), '.android/debug.keystore')
+        ['debug', 'release'].each { name ->
+            def cfg = android.signingConfigs.findByName(name)
+            if (cfg != null) {
+                cfg.storeFile = keystore
+                cfg.storePassword = 'android'
+                cfg.keyAlias = 'androiddebugkey'
+                cfg.keyPassword = 'android'
+            }
+        }
+        android.buildTypes.getByName('release').signingConfig = android.signingConfigs.getByName('debug')
+    }
+}

@@ -57,7 +57,7 @@ jobs:
           git fetch --depth=1 https://github.com/0xCoach/TaoSheng.git "refs/tags/$UPSTREAM_TAG"
           git checkout --detach FETCH_HEAD
           echo "built_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          git checkout "$FORK_SHA" -- tools/private_channel_patch.py tools/private_publish.py
+          git checkout "$FORK_SHA" -- tools/private_channel_patch.py tools/private_publish.py tools/private-channel-signing.gradle
 
       - name: 改写地址并递增版本号
         id: patch
@@ -90,18 +90,26 @@ jobs:
             exit 1
           fi
 
-      - name: 诊断签名路径
-        run: |
-          echo "HOME=$HOME ANDROID_USER_HOME=${ANDROID_USER_HOME:-} ANDROID_HOME=${ANDROID_HOME:-}"
-          find /home/runner -name debug.keystore -printf '%p %TY-%Tm-%Td %TH:%TM\n' 2>/dev/null | head -10
-
       - name: 配置 Android SDK
         if: steps.upstream.outputs.skip != 'true'
         run: printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
 
       - name: 编译完整版（内置离线模型，debug 签名）
         if: steps.upstream.outputs.skip != 'true'
-        run: ./gradlew assembleRelease -PskipSigningSecrets=true
+        run: ./gradlew assembleRelease -PskipSigningSecrets=true -I tools/private-channel-signing.gradle
+
+      - name: 核对 APK 签名证书
+        if: steps.upstream.outputs.skip != 'true'
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          ACTUAL=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk \
+            | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          EXPECTED='883dde4b325d1f81cf9f9fd6dd89e9c6f3ea1986513dcb9211ab9dbb124a39b6'
+          echo "APK 签名 SHA256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "APK 签名与手机已装 debug 包不一致，停止发布" >&2
+            exit 1
+          fi
 
       - name: 发布到 fork 正式通道
         if: steps.upstream.outputs.skip != 'true'
