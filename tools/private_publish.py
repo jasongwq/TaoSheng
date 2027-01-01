@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把私人版 debug APK 与 update.json 发布到 jasongwq/TaoSheng 的正式通道。
+"""把私人版 APK 与 update.json 发布到 jasongwq/TaoSheng 的正式通道。
 
 只依赖 gh CLI。先传安装包与设备卡，最后传 update.json，
 保证手机在任何时刻拿到的清单都指向已存在的安装包。

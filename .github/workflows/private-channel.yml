@@ -1,6 +1,6 @@
 name: 私人版自动构建与发布
 
-# 上游发布新 release 时自动编译 debug 包，发布到 jasongwq/TaoSheng 的正式更新通道；
+# 上游发布新 release 时自动编译内置离线模型的完整版（debug 签名），发布到 jasongwq/TaoSheng 的正式更新通道；
 # 手机上的涛声自更新会按正式通道检查、下载、备份，最后点一下安装。
 on:
   schedule:
@@ -94,9 +94,9 @@ jobs:
         if: steps.upstream.outputs.skip != 'true'
         run: printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
 
-      - name: 编译 debug 包
+      - name: 编译完整版（内置离线模型，debug 签名）
         if: steps.upstream.outputs.skip != 'true'
-        run: ./gradlew assembleDebug -PskipSigningSecrets=true
+        run: ./gradlew assembleRelease -PskipSigningSecrets=true
 
       - name: 发布到 fork 正式通道
         if: steps.upstream.outputs.skip != 'true'
@@ -108,7 +108,7 @@ jobs:
           BUILD_SEQ: ${{ steps.patch.outputs.build_seq }}
         run: |
           python3 tools/private_publish.py \
-            --apk app/build/outputs/apk/debug/app-debug.apk \
+            --apk app/build/outputs/apk/release/app-release.apk \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
             --build-seq "$BUILD_SEQ" --upstream-tag "$UPSTREAM_TAG" \
             --state /tmp/private-state.json --device-cards .
