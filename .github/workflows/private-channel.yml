@@ -1,6 +1,6 @@
 name: 私人版自动构建与发布
 
-# 上游 main 有新提交时自动编译 debug 包，发布到 jasongwq/TaoSheng 的正式更新通道；
+# 上游发布新 release 时自动编译 debug 包，发布到 jasongwq/TaoSheng 的正式更新通道；
 # 手机上的涛声自更新会按正式通道检查、下载、备份，最后点一下安装。
 on:
   schedule:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: 忽略上游 SHA 检查，强制重新构建发布
+        description: 忽略上游 release 检查，强制重新构建发布
         type: boolean
         default: false
 
@@ -28,28 +28,31 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: 检查上游 main 是否有更新
+      - name: 检查上游是否发布新 release
         id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SHA=$(git ls-remote https://github.com/0xCoach/TaoSheng.git refs/heads/main | cut -f1)
-          test -n "$SHA"
-          LAST=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("upstreamSha",""))' < .github/private-channel/state.json)
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          if [ "$SHA" = "$LAST" ] && [ "${{ inputs.force }}" != "true" ]; then
+          TAG=$(gh api repos/0xCoach/TaoSheng/releases/latest --jq .tag_name)
+          test -n "$TAG"
+          LAST=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("upstreamTag",""))' < .github/private-channel/state.json)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "$TAG" = "$LAST" ] && [ "${{ inputs.force }}" != "true" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "上游 main 未更新，跳过"
+            echo "上游 release 未更新，跳过"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 检出上游提交并恢复私人版工具
+      - name: 检出上游 release 并恢复私人版工具
         id: checkout
         if: steps.upstream.outputs.skip != 'true'
         env:
           FORK_SHA: ${{ github.sha }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
         run: |
           cp .github/private-channel/state.json /tmp/private-state.json
-          git fetch --depth=1 https://github.com/0xCoach/TaoSheng.git refs/heads/main
+          git fetch --depth=1 https://github.com/0xCoach/TaoSheng.git "refs/tags/$UPSTREAM_TAG"
           git checkout --detach FETCH_HEAD
           echo "built_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git checkout "$FORK_SHA" -- tools/private_channel_patch.py tools/private_publish.py
@@ -89,15 +92,13 @@ jobs:
         if: steps.upstream.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHA: ${{ steps.checkout.outputs.built_sha }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
           VERSION_CODE: ${{ steps.patch.outputs.version_code }}
           VERSION_NAME: ${{ steps.patch.outputs.version_name }}
           BUILD_SEQ: ${{ steps.patch.outputs.build_seq }}
         run: |
-          SUBJECT=$(git log -1 --format=%s "$UPSTREAM_SHA")
           python3 tools/private_publish.py \
             --apk app/build/outputs/apk/debug/app-debug.apk \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
-            --build-seq "$BUILD_SEQ" --upstream-sha "$UPSTREAM_SHA" \
-            --upstream-subject "$SUBJECT" --state /tmp/private-state.json \
-            --device-cards .
+            --build-seq "$BUILD_SEQ" --upstream-tag "$UPSTREAM_TAG" \
+            --state /tmp/private-state.json --device-cards .

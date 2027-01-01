@@ -40,15 +40,14 @@ def main() -> None:
     ap.add_argument("--version-code", type=int, required=True)
     ap.add_argument("--version-name", required=True)
     ap.add_argument("--build-seq", type=int, default=1)
-    ap.add_argument("--upstream-sha", required=True)
-    ap.add_argument("--upstream-subject", default="")
+    ap.add_argument("--upstream-tag", required=True)
     ap.add_argument("--state", type=Path, required=True, help="fork main 上的 state.json")
     ap.add_argument("--device-cards", type=Path, default=Path("."), help="含 device-cards.json 与 .sig 的目录")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
     apk_name = f"TaoSheng-v{a.version_name}-arm64.apk"
-    notes = f"自动构建自上游 {a.upstream_sha[:7]}：{a.upstream_subject}".strip()
+    notes = f"自动构建自上游 {a.upstream_tag}"
     manifest = {
         "versionCode": a.version_code,
         "versionName": a.version_name,
@@ -57,7 +56,7 @@ def main() -> None:
         "patches": [],
     }
     state = {
-        "upstreamSha": a.upstream_sha,
+        "upstreamTag": a.upstream_tag,
         "lastVersionCode": a.version_code,
         "lastVersionName": a.version_name,
         "buildSeq": a.build_seq,
