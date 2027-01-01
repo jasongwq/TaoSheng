@@ -92,11 +92,13 @@ def main() -> None:
     content = base64.b64encode(state_file.read_bytes()).decode()
     cmd = ["gh", "api", "-X", "PUT", f"repos/{REPO}/contents/{STATE_PATH}",
            "-f", "message=chore: 记录私人版构建状态 [skip ci]", "-f", f"content={content}"]
+    # 这里已写完整 repos/... 路径，不能再带 -R，否则 URL 会拼错导致读不到旧 sha。
     existing = subprocess.run(
-        ["gh", "api", f"repos/{REPO}/contents/{STATE_PATH}", "-R", REPO],
+        ["gh", "api", f"repos/{REPO}/contents/{STATE_PATH}", "-f", "ref=main"],
         capture_output=True, text=True)
-    if existing.returncode == 0:
-        cmd += ["-f", f"sha={json.loads(existing.stdout)['sha']}"]
+    if existing.returncode != 0:
+        raise SystemExit(f"读不到状态文件：{existing.stderr.strip()}")
+    cmd += ["-f", f"sha={json.loads(existing.stdout)['sha']}"]
     subprocess.run(cmd, check=True)
     print(f"已发布 {a.version_name}（{a.version_code}）到 {REPO} 的 {TAG} release")
 
