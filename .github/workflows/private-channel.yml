@@ -90,6 +90,11 @@ jobs:
             exit 1
           fi
 
+      - name: 诊断签名路径
+        run: |
+          echo "HOME=$HOME ANDROID_USER_HOME=${ANDROID_USER_HOME:-} ANDROID_HOME=${ANDROID_HOME:-}"
+          find /home/runner -name debug.keystore -printf '%p %TY-%Tm-%Td %TH:%TM\n' 2>/dev/null | head -10
+
       - name: 配置 Android SDK
         if: steps.upstream.outputs.skip != 'true'
         run: printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
