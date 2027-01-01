@@ -1,0 +1,103 @@
+name: 私人版自动构建与发布
+
+# 上游 main 有新提交时自动编译 debug 包，发布到 jasongwq/TaoSheng 的正式更新通道；
+# 手机上的涛声自更新会按正式通道检查、下载、备份，最后点一下安装。
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 忽略上游 SHA 检查，强制重新构建发布
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: private-channel
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: 检查上游 main 是否有更新
+        id: upstream
+        run: |
+          SHA=$(git ls-remote https://github.com/0xCoach/TaoSheng.git refs/heads/main | cut -f1)
+          test -n "$SHA"
+          LAST=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("upstreamSha",""))' < .github/private-channel/state.json)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$SHA" = "$LAST" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "上游 main 未更新，跳过"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 检出上游提交并恢复私人版工具
+        id: checkout
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          FORK_SHA: ${{ github.sha }}
+        run: |
+          cp .github/private-channel/state.json /tmp/private-state.json
+          git fetch --depth=1 https://github.com/0xCoach/TaoSheng.git refs/heads/main
+          git checkout --detach FETCH_HEAD
+          echo "built_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git checkout "$FORK_SHA" -- tools/private_channel_patch.py tools/private_publish.py
+
+      - name: 改写地址并递增版本号
+        id: patch
+        if: steps.upstream.outputs.skip != 'true'
+        run: python3 tools/private_channel_patch.py --state /tmp/private-state.json --build-gradle app/build.gradle.kts --out "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6.2.0
+        if: steps.upstream.outputs.skip != 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        if: steps.upstream.outputs.skip != 'true'
+
+      - name: 恢复 debug 签名密钥
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.PRIVATE_DEBUG_KEYSTORE_B64 }}
+        run: |
+          test -n "$DEBUG_KEYSTORE_B64"
+          mkdir -p ~/.android
+          printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          chmod 600 ~/.android/debug.keystore
+
+      - name: 配置 Android SDK
+        if: steps.upstream.outputs.skip != 'true'
+        run: printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+
+      - name: 编译 debug 包
+        if: steps.upstream.outputs.skip != 'true'
+        run: ./gradlew assembleDebug -PskipSigningSecrets=true
+
+      - name: 发布到 fork 正式通道
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_SHA: ${{ steps.checkout.outputs.built_sha }}
+          VERSION_CODE: ${{ steps.patch.outputs.version_code }}
+          VERSION_NAME: ${{ steps.patch.outputs.version_name }}
+          BUILD_SEQ: ${{ steps.patch.outputs.build_seq }}
+        run: |
+          SUBJECT=$(git log -1 --format=%s "$UPSTREAM_SHA")
+          python3 tools/private_publish.py \
+            --apk app/build/outputs/apk/debug/app-debug.apk \
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+            --build-seq "$BUILD_SEQ" --upstream-sha "$UPSTREAM_SHA" \
+            --upstream-subject "$SUBJECT" --state /tmp/private-state.json \
+            --device-cards .
